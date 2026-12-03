@@ -125,11 +125,10 @@ foreach ($step in $steps) {
 
 | Tệp hoặc thư mục | Nội dung |
 |---|---|
-| `CODE TRAINING/`, `requirements.txt` | Mã nguồn và thư viện Python |
+| `src/`, `requirements.txt` | Mã nguồn và thư viện Python |
 | `datasheet.md`, `data_dictionary.csv`, `checksums.txt` | Nguồn dữ liệu, định nghĩa các cột và checksum |
 | `TRIPOD_AI_checklist.xlsx` | Bảng tự đối chiếu mức độ đầy đủ của báo cáo |
-| `results/` | Bảng kết quả và hình tổng hợp được chọn để công bố |
-| `report/` | Báo cáo và bài trình bày của nhóm |
+| `report/` | Báo cáo của nhóm, bảng kết quả đánh giá mô hình, kết quả ablation và các biểu đồ tổng hợp. |
 
 Nhóm sử dụng FAIR cho tài liệu dữ liệu, TRIPOD+AI cho báo cáo mô hình và PROBAST+AI cho tự thẩm định. Phần EDA khảo sát phân bố nhãn, nhân khẩu học, dữ liệu thiếu, tương quan và khác biệt giữa hai nhóm kết cục.
 

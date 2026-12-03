@@ -1,452 +1,142 @@
 # Heart Failure 30-Day Readmission Prediction
 
-Dự án xây dựng mô hình học máy nhằm dự báo nguy cơ **tái nhập viện do mọi nguyên nhân trong vòng 30 ngày sau xuất viện** ở bệnh nhân suy tim, sử dụng dữ liệu bệnh án điện tử từ **MIMIC-IV Clinical Database v3.1**.
+Đồ án học máy của **Nhóm 10** dự báo nguy cơ tái nhập viện do mọi nguyên nhân trong 30 ngày sau xuất viện ở người trưởng thành có chẩn đoán suy tim. Mỗi dự báo ứng với **một lượt xuất viện**. Trên tập Test nội bộ gồm 14.011 lượt, XGBoost đạt **ROC-AUC 0,6633** và **Average Precision (AP) 0,4143**. Ở ngưỡng 0,30, mô hình phát hiện 65,19% số lượt tái nhập viện và có 33,60% cảnh báo dương tính đúng.
 
-Mục tiêu của dự án không chỉ là xây dựng mô hình dự báo mà còn đánh giá khả năng giải thích, độ ổn định, tính công bằng giữa các nhóm bệnh nhân và lợi ích lâm sàng tiềm năng của mô hình.
+## Dữ liệu, cohort và nhãn
 
----
+Nguồn dữ liệu là module `hosp` của [MIMIC-IV Clinical Database v3.1 trên PhysioNet](https://physionet.org/content/mimiciv/3.1/). Nhóm chọn các lượt có chẩn đoán suy tim (ICD-9 `428*` hoặc ICD-10 `I50*`), tuổi ≥18, thời gian nằm viện ≥24 giờ và còn sống tại thời điểm xuất viện.
 
-## 1. Dataset
+Script sắp xếp toàn bộ lượt nhập viện hợp lệ của từng bệnh nhân theo thời điểm nhập viện, dùng `hadm_id` để phân thứ tự khi trùng thời điểm. Trước khi lọc cohort suy tim, script tìm lượt liền kế tiếp và tính khoảng cách từ thời điểm xuất viện hiện tại đến thời điểm bắt đầu lượt đó. Nhãn `readmit_30d` bằng 1 khi khoảng cách lớn hơn 0 và không quá 30 ngày. Nhãn 0 nghĩa là **không ghi nhận tái nhập viện theo định nghĩa này trong dữ liệu nguồn**. Quy tắc này bao gồm cả lượt nhập viện theo kế hoạch nếu thỏa điều kiện thời gian.
 
-Dự án sử dụng:
+| Tập | Fold | Lượt nhập viện | Bệnh nhân | Lượt có nhãn 1 |
+|---|---|---:|---:|---:|
+| Train | 2, 3, 4 | 42.045 | 16.904 | 10.517 |
+| Validation | 1 | 14.010 | 5.745 | 3.503 |
+| Test | 0 | 14.011 | 5.727 | 3.502 |
+| **Tổng** | **0–4** | **70.066** | **28.376** | **17.522 (25,01%)** |
 
-- **MIMIC-IV Clinical Database v3.1**
-- Nguồn: PhysioNet
-- Module chính: `hosp`
-- Thời điểm dự đoán `T0`: **thời điểm xuất viện**
-- Kết cục: **all-cause 30-day readmission**
+Nhóm dùng `StratifiedGroupKFold` với seed 42. Mọi lượt nhập viện của một `subject_id` thuộc cùng một fold. Kiểm tra trên bảng dữ liệu cuối xác nhận số bệnh nhân xuất hiện ở nhiều fold bằng 0.
 
-Dữ liệu MIMIC-IV gốc và các bộ dữ liệu dẫn xuất ở mức từng bệnh nhân **không được công khai trên repository**.
+## Đặc trưng và tiền xử lý
 
-Repository chỉ chứa:
+Bộ dữ liệu dùng cho kết quả chính là **`hf_model_dataset_final.csv.gz`**. Bản mở rộng `hf_model_dataset_v2_dynamic.csv.gz` bổ sung các biến về diễn biến xét nghiệm và có thể dùng cho thí nghiệm tiếp theo.
 
-- Source code
-- Notebook phân tích
-- Tài liệu mô tả dữ liệu
-- Kết quả tổng hợp
-- Hình ảnh và metric không chứa dữ liệu mức bệnh nhân
+- **52 cột → 46 biến ứng viên.** Sáu cột phục vụ nhận dạng, mốc thời gian, nhãn và chia tập gồm `subject_id`, `hadm_id`, `admittime`, `dischtime`, `readmit_30d` và `cv_fold`.
+- **46 → 41 biến dự báo.** EDA trên toàn cohort cho thấy năm biến OMR thiếu trên 60% gồm `egfr_last`, `sbp_last`, `dbp_last`, `bmi_last` và `weight_kg_last`. Nhóm loại năm biến này. Các nhóm biến giữ lại gồm nhân khẩu học, thông tin nhập/xuất viện, tiền sử nhập viện, chẩn đoán, thủ thuật, thuốc và xét nghiệm.
+- **41 biến → 111 cột sau tiền xử lý.** Nhánh số dùng trung vị và `StandardScaler`. Bảy biến phân loại được điền bằng giá trị phổ biến nhất rồi mã hóa one-hot. Riêng `days_since_last_discharge` được điền 0 và chuẩn hóa. Biến `has_prior_admission` cho biết bệnh nhân có lượt nhập viện trước đó hay chưa.
+- **Kiểm soát thời gian và rò rỉ dữ liệu.** Các xét nghiệm được lấy trong cửa sổ `admittime <= charttime <= dischtime`. Imputer, scaler và encoder được fit trong phần huấn luyện của từng fold khi tuning. Với đánh giá cuối, pipeline được fit trên Train rồi áp dụng cho Test.
 
----
+## Huấn luyện và lựa chọn ngưỡng
 
-## 2. Cohort Summary
+Nhóm so sánh Logistic Regression, Random Forest, XGBoost và LightGBM trên Validation, đồng thời tinh chỉnh XGBoost và Logistic Regression. Với XGBoost, nhóm dùng `RandomizedSearchCV` thử 24 cấu hình trên ba fold nội bộ của Train. Tiêu chí chọn cấu hình là **Average Precision**, tính bằng `average_precision_score` và ghi là `pr_auc` trong các CSV. AP nội bộ tốt nhất đạt **0,4192**.
 
-Bộ dữ liệu cuối trước khi đưa vào mô hình gồm:
+| Tham số XGBoost cuối | Giá trị | Tham số XGBoost cuối | Giá trị |
+|---|---:|---|---:|
+| n_estimators | 400 | learning_rate | 0.03 |
+| max_depth | 3 | min_child_weight | 8 |
+| subsample | 0.9 | colsample_bytree | 0.7 |
+| reg_alpha | 0.01 | reg_lambda | 0.5 |
+| scale_pos_weight | 1.5 | random_state | 42 |
 
-| Thông tin | Giá trị |
-|---|---:|
-| Số bệnh nhân suy tim | 28,376 |
-| Số lượt nhập viện | 70,066 |
-| Tái nhập viện trong 30 ngày | 17,522 |
-| Không tái nhập viện trong 30 ngày | 52,544 |
-| Tỷ lệ tái nhập viện | 25.01% |
-| Số cột trong dataset cuối | 52 |
-| Predictor ban đầu | 46 |
-| Predictor sử dụng cho mô hình | 41 |
+Trên Validation, cấu hình cuối đạt ROC-AUC **0,6577** và AP **0,4076**. Ngưỡng **0,30** đạt F1 cao nhất trong dải khảo sát (**0,4430**). Nhóm khóa cấu hình và ngưỡng trước khi đánh giá trên Test.
 
-Một số biến OMR có tỷ lệ thiếu lớn hơn 60% được loại khỏi mô hình:
+## Kết quả Test nội bộ
 
-- `egfr_last`
-- `sbp_last`
-- `dbp_last`
-- `bmi_last`
-- `weight_kg_last`
+Khoảng tin cậy (KTC) 95% dùng 1.000 lần bootstrap theo bệnh nhân. Mỗi lần lấy mẫu một bệnh nhân sẽ lấy kèm các lượt nhập viện của người đó.
 
-Sau tiền xử lý và One-Hot Encoding, mô hình sử dụng **111 đặc trưng**.
-
----
-
-## 3. Pipeline
-
-### 3.1. `01_build_hf_preprocessing.py`
-
-Xây dựng cohort suy tim và các đặc trưng cơ bản.
-
-Chức năng chính:
-
-- Đọc dữ liệu MIMIC-IV v3.1.
-- Xác định bệnh nhân suy tim:
-  - ICD-9: `428*`
-  - ICD-10: `I50*`
-- Chỉ giữ bệnh nhân từ 18 tuổi trở lên.
-- Loại trường hợp tử vong trong viện.
-- Chỉ giữ thời gian nằm viện từ 1 ngày trở lên.
-- Tạo nhãn `readmit_30d`.
-- Tạo các đặc trưng lịch sử nhập viện.
-- Tạo số lượng chẩn đoán, thủ thuật và thuốc.
-- Lấy các xét nghiệm gần thời điểm xuất viện.
-- Tạo patient-level folds bằng `StratifiedGroupKFold`.
-
----
-
-### 3.2. `02_add_clinical_features.py`
-
-Bổ sung các đặc trưng lâm sàng.
-
-Bao gồm:
-
-- Bệnh đồng mắc.
-- Nhóm thuốc.
-- OMR features.
-- Kiểm tra chất lượng dữ liệu.
-- Chuẩn hóa cấu trúc bộ dữ liệu.
-- Tạo bộ dữ liệu cuối trước mô hình:
-
-```text
-hf_model_dataset_final.csv.gz
-```
-
----
-
-### 3.3. `MIMIC_IV_v3_1_HF_EDA.ipynb`
-
-Phân tích dữ liệu khám phá bao gồm:
-
-- Tổng quan cohort.
-- Phân bố nhãn.
-- Phân bố tuổi và giới tính.
-- So sánh nhóm Readmission và Non-readmission.
-- Phân tích missing data.
-- Correlation analysis.
-- Data quality checks.
-- Khảo sát các đặc trưng lâm sàng chính.
-
----
-
-## 4. Patient-Level Data Split
-
-Dữ liệu được chia theo `subject_id` để tránh một bệnh nhân xuất hiện ở nhiều tập khác nhau.
-
-| Tập | Admissions | Patients | Positive rate |
-|---|---:|---:|---:|
-| Train | 42,045 | 16,904 | 25.01% |
-| Validation | 14,010 | 5,745 | 25.00% |
-| Test | 14,011 | 5,727 | 24.99% |
-
-Quy ước:
-
-```text
-Fold 0       -> Test
-Fold 1       -> Validation
-Fold 2,3,4   -> Train
-```
-
-Không có `subject_id` trùng giữa Train, Validation và Test.
-
----
-
-## 5. Leakage Control
-
-Các biện pháp kiểm soát data leakage được áp dụng xuyên suốt pipeline.
-
-### Patient-level split
-
-Tất cả admissions của cùng một bệnh nhân chỉ thuộc **một tập duy nhất**.
-
-### Predictor timing
-
-Chỉ sử dụng thông tin có trước hoặc tại thời điểm xuất viện.
-
-Các xét nghiệm được giới hạn trong khoảng:
-
-```text
-admittime <= charttime <= dischtime
-```
-
-### Preprocessing
-
-Các bước phụ thuộc dữ liệu:
-
-- Median imputation
-- Most-frequent imputation
-- StandardScaler
-- One-Hot Encoding
-
-chỉ được `fit` trên Train.
-
-Validation và Test chỉ được `transform` bằng các tham số đã học từ Train.
-
-### Hyperparameter tuning
-
-Tuning XGBoost chỉ được thực hiện trên Train bằng internal cross-validation.
-
-Validation và Test không được sử dụng trong quá trình tuning.
-
----
-
-## 6. Models
-
-Các mô hình đã được đánh giá:
-
-- Logistic Regression
-- Random Forest
-- XGBoost
-- LightGBM
-
-Mô hình cuối được lựa chọn:
-
-```text
-Tuned XGBoost
-```
-
-Hyperparameters:
-
-```text
-n_estimators      = 400
-learning_rate     = 0.03
-max_depth         = 3
-min_child_weight  = 8
-subsample         = 0.9
-colsample_bytree  = 0.7
-reg_alpha         = 0.01
-reg_lambda        = 0.5
-scale_pos_weight  = 1.5
-```
-
-Threshold cuối:
-
-```text
-0.30
-```
-
-Threshold được lựa chọn trên Validation và được khóa trước khi mở Final Test.
-
----
-
-## 7. Final Test Results
-
-Kết quả trên Final Test:
-
-| Metric | Giá trị |
-|---|---:|
-| Sensitivity | 0.6519 |
-| Specificity | 0.5707 |
-| Precision | 0.3360 |
-| NPV | 0.8311 |
-| F1-score | 0.4435 |
-| Accuracy | 0.5910 |
-| ROC-AUC | 0.6633 |
-| PR-AUC | 0.4143 |
-| Brier Score | 0.1791 |
-
-Confusion matrix:
-
-```text
-TN = 5998
-FP = 4511
-FN = 1219
-TP = 2283
-```
-
----
-
-## 8. Uncertainty and Calibration
-
-95% confidence intervals được tính bằng **patient-level cluster bootstrap với 1000 lần lặp**.
-
-Một số kết quả chính:
-
-| Metric | Estimate | 95% CI |
+| Chỉ số | Giá trị | KTC 95% |
 |---|---:|---:|
-| ROC-AUC | 0.6633 | 0.6492–0.6772 |
-| PR-AUC | 0.4143 | 0.3831–0.4459 |
-| Sensitivity | 0.6519 | 0.6282–0.6746 |
-| Specificity | 0.5707 | 0.5569–0.5852 |
-| Brier Score | 0.1791 | 0.1755–0.1826 |
+| Độ nhạy | 0,6519 | 0,6282 đến 0,6746 |
+| Độ đặc hiệu | 0,5707 | 0,5569 đến 0,5852 |
+| Precision | 0,3360 | 0,3190 đến 0,3523 |
+| Giá trị dự báo âm (NPV) | 0,8311 | 0,8220 đến 0,8396 |
+| F1 | 0,4435 | 0,4242 đến 0,4623 |
+| Accuracy | 0,5910 | 0,5812 đến 0,6015 |
+| ROC-AUC | 0,6633 | 0,6492 đến 0,6772 |
+| Average Precision | 0,4143 | 0,3831 đến 0,4459 |
+| Brier score | 0,1791 | 0,1755 đến 0,1826 |
+| Calibration intercept | -0,3749 | -0,4427 đến -0,3107 |
+| Calibration slope | 1,0102 | 0,9392 đến 1,0786 |
 
-Calibration:
+| Kết cục quan sát | Dự báo âm | Dự báo dương |
+|---|---:|---:|
+| Không ghi nhận tái nhập viện | 5.998 | 4.511 |
+| Có tái nhập viện | 1.219 | 2.283 |
 
-```text
-Calibration intercept = -0.3749
-Calibration slope     = 1.0102
+Trong cả 10 nhóm chia theo phân vị điểm dự báo, nguy cơ dự báo trung bình cao hơn tỷ lệ biến cố quan sát. Kết quả này phù hợp với calibration intercept âm. Nhóm đánh giá calibration trên Test và giữ nguyên mô hình.
+
+## Ablation study
+
+Nhóm huấn luyện lại XGBoost sau khi bỏ từng nhóm biến, giữ cách chia theo bệnh nhân, cấu hình và ngưỡng đã chọn. Bảng dưới trình bày kết quả **Validation**. Δ AP được tính từ số chưa làm tròn so với mô hình đầy đủ trong cùng lần chạy ablation.
+
+| Cấu hình | Số biến trước mã hóa | ROC-AUC | AP | Δ AP | F1 |
+|---|---:|---:|---:|---:|---:|
+| Mô hình đầy đủ | 41 | 0,6580 | 0,4070 | — | 0,4407 |
+| Bỏ tiền sử nhập viện | 34 | 0,6239 | 0,3440 | -0,0631 | 0,4244 |
+| Bỏ xét nghiệm | 30 | 0,6492 | 0,4015 | -0,0056 | 0,4360 |
+| Bỏ nhân khẩu học | 36 | 0,6539 | 0,4045 | -0,0025 | 0,4375 |
+| Bỏ bệnh đồng mắc | 34 | 0,6580 | 0,4070 | -0,0001 | 0,4421 |
+| Bỏ thông tin nhập/xuất viện | 35 | 0,6489 | 0,3987 | -0,0083 | 0,4366 |
+| Bỏ thuốc | 36 | 0,6577 | 0,4071 | ≈ 0 | 0,4414 |
+
+Bỏ tiền sử nhập viện làm giảm AP nhiều nhất (−0,0631). Kết quả mô hình đầy đủ của lần chạy ablation (AP 0,4070) chênh nhẹ so với lần đánh giá Validation chính (AP 0,4076). Hai bảng CSV ghi nhận chênh lệch này, nguyên nhân chưa được xác minh. Nguồn kết quả là `ablation_results_full.csv` và `ablation_results_compact.csv`.
+
+## Giải thích mô hình, phân tích lỗi và lợi ích quyết định
+
+- **SHAP.** Trên mẫu 3.000 lượt Test, ba biến có trung bình trị tuyệt đối SHAP lớn nhất là `prior_admissions_1y`, `prior_admissions_90d` và `hemoglobin_last`. Nhóm dùng biểu đồ bar và beeswarm để giải thích toàn cục, cùng waterfall để xem xét từng ca trong môi trường xử lý dữ liệu được cấp quyền.
+- **Sai số.** Trong các lượt thực sự tái nhập viện, nhóm bị bỏ sót có trung vị 0 lần nhập viện trong năm trước, so với 3 lần ở nhóm phát hiện đúng. Khoảng 43,97% lượt bị bỏ sót có điểm dự báo cách ngưỡng 0,30 tối đa 0,05.
+- **Hiệu năng theo nhóm.** Độ nhạy ở nữ là 65,62% và ở nam là 64,79%. Ở nhóm từ 85 tuổi trở lên, độ nhạy là 55,43%, tương ứng tỷ lệ bỏ sót 44,57%. Trong nhóm có trường chủng tộc được gộp vào `Unknown`, mô hình phát hiện 3/37 lượt dương tính.
+- **Decision Curve Analysis.** Tại ngưỡng 0,30, lợi ích ròng của mô hình là 0,02496 (KTC 95% 0,01283–0,03679), so với −0,07151 khi can thiệp cho tất cả và 0 khi không can thiệp. Theo giả định DCA, chênh lệch tương đương 22,51 can thiệp không cần thiết có thể tránh trên 100 **lượt nhập viện** so với can thiệp cho tất cả. Tác động trong thực hành cần được đánh giá tiến cứu.
+
+## Tái lập trên máy cục bộ
+
+1. Truy cập MIMIC-IV v3.1 qua PhysioNet bằng tài khoản được cấp quyền. Đặt các bảng `patients`, `admissions`, `diagnoses_icd`, `procedures_icd`, `prescriptions`, `d_labitems`, `labevents` và `omr` (định dạng `.csv.gz`) trong thư mục `hosp/`.
+2. Cài các thư viện bằng lệnh dưới đây từ thư mục chứa README. Danh mục hiện tại chưa khóa phiên bản thư viện.
+3. Các script dùng đường dẫn Windows với thư mục gốc `D:\MIMIC_IV_3_1`. Nếu dữ liệu đặt ở nơi khác, chỉnh các đường dẫn đầu mỗi script cho `hosp/`, `processed/` và `results/`. Nếu mã nguồn đang ở dạng ZIP, giải nén để có thư mục `CODE TRAINING/`.
+4. Chạy các lệnh PowerShell bên dưới. Vòng lặp dừng nếu một script báo lỗi.
+
+```powershell
+python -m pip install -r requirements.txt
+if ($LASTEXITCODE -ne 0) { throw "Cài đặt thư viện thất bại" }
+
+$steps = Get-ChildItem -LiteralPath 'CODE TRAINING' -Filter '*.py' |
+    Where-Object { $_.Name -match '^(0[1-9]|1[0-4])_' } |
+    Sort-Object Name
+if ($steps.Count -ne 14) { throw "Cần đủ 14 script từ 01 đến 14" }
+foreach ($step in $steps) {
+    python $step.FullName
+    if ($LASTEXITCODE -ne 0) { throw "Lỗi khi chạy $($step.Name)" }
+}
 ```
 
-Calibration slope gần 1 cho thấy độ dốc tương đối tốt, trong khi intercept âm cho thấy mô hình có xu hướng dự báo nguy cơ cao hơn thực tế.
+| Script trong `src/` | Vai trò |
+|---|---|
+| `01_build_hf_preprocessing.py` | Xây cohort, nhãn, biến cơ sở, lịch sử nhập viện, xét nghiệm và fold. |
+| `02_add_clinical_features.py` | Thêm bệnh đồng mắc, thuốc và OMR, kiểm tra chất lượng rồi xuất `processed/hf_model_dataset_final.csv.gz`. |
+| `03_train_baseline.py` đến `06_train_lightgbm.py` | Huấn luyện và so sánh bốn mô hình trên Validation. |
+| `07_tune_xgboost.py`, `08_tune_logistic_regression.py` | Tinh chỉnh hai mô hình trên Train và khảo sát ngưỡng trên Validation. |
+| `09_final_test_xgboost.py` | Đánh giá cấu hình XGBoost cuối trên Test. |
+| `10_evaluate_ci_calibration.py`, `11_shap_final_xgboost.py` | Tính khoảng tin cậy, calibration và SHAP. |
+| `12_fairness_analysis.py` đến `14_decision_curve_analysis.py` | Đánh giá theo nhóm, phân tích lỗi và DCA. |
 
----
+Để đối chiếu tệp dữ liệu cuối với bản nhóm đã sử dụng, chạy `Get-FileHash 'D:\MIMIC_IV_3_1\processed\hf_model_dataset_final.csv.gz' -Algorithm SHA256` rồi so với `checksums.txt`. Hai CSV ablation là đầu ra của thí nghiệm riêng. Chuỗi script 01–14 tái tạo pipeline chính.
 
-## 9. Explainable AI
+## Tài liệu và phạm vi chia sẻ
 
-Dự án sử dụng **SHAP** để giải thích mô hình.
+| Tệp hoặc thư mục | Nội dung |
+|---|---|
+| `CODE TRAINING/`, `requirements.txt` | Mã nguồn và thư viện Python |
+| `datasheet.md`, `data_dictionary.csv`, `checksums.txt` | Nguồn dữ liệu, định nghĩa các cột và checksum |
+| `TRIPOD_AI_checklist.xlsx` | Bảng tự đối chiếu mức độ đầy đủ của báo cáo |
+| `results/` | Bảng kết quả và hình tổng hợp được chọn để công bố |
+| `report/` | Báo cáo và bài trình bày của nhóm |
 
-Bao gồm:
+Nhóm sử dụng FAIR cho tài liệu dữ liệu, TRIPOD+AI cho báo cáo mô hình và PROBAST+AI cho tự thẩm định. Phần EDA khảo sát phân bố nhãn, nhân khẩu học, dữ liệu thiếu, tương quan và khác biệt giữa hai nhóm kết cục.
 
-- Global feature importance.
-- SHAP bar plot.
-- SHAP beeswarm plot.
-- Local waterfall plots.
-- Phân tích TP / FP / FN / TN.
+Bản GitHub dành cho mã nguồn, tài liệu và kết quả tổng hợp. Dữ liệu `hosp/`, các bảng dẫn xuất ở mức lượt nhập viện, dự báo theo từng ca, metadata SHAP có ID và biểu đồ waterfall cá thể được giữ trong môi trường có quyền truy cập. Khi tái lập cần tuân thủ các điều khoản sử dụng dữ liệu. [Hướng dẫn PhysioNet về dữ liệu và mô hình dẫn xuất từ MIMIC](https://physionet.org/news/post/mimic-derived-datasets-models/)
 
-Một số đặc trưng có ảnh hưởng lớn:
+## Giới hạn sử dụng
 
-- `prior_admissions_1y`
-- `prior_admissions_90d`
-- `hemoglobin_last`
-- `prior_admissions`
-- `sodium_last`
-- `bun_last`
-- `creatinine_last`
-- `los_days`
-- `days_since_last_discharge`
+Đây là đánh giá nội bộ trên một hệ thống y tế. Tái nhập viện ngoài hệ thống có thể bị bỏ sót. Quy trình gán nhãn chưa xử lý riêng tử vong sau xuất viện hoặc xác nhận đủ 30 ngày theo dõi ở cuối kỳ quan sát. Thời điểm xét nghiệm được lọc theo `charttime`; tính sẵn có của từng kết quả trong quy trình xuất viện thực tế cần được kiểm chứng thêm.
 
----
-
-## 10. Fairness Analysis
-
-Mô hình được đánh giá theo:
-
-- Gender
-- Age
-- Race
-
-Kết quả cho thấy hiệu năng giữa nam và nữ tương đối gần nhau.
-
-Tuy nhiên, nhóm bệnh nhân:
-
-```text
-Age >= 85
-```
-
-có:
-
-```text
-Sensitivity = 55.43%
-FNR         ≈ 44.57%
-```
-
-cho thấy đây là nhóm cần được lưu ý khi diễn giải và triển khai mô hình.
-
----
-
-## 11. Error Analysis
-
-Phân tích False Positive và False Negative được thực hiện nhằm tìm hiểu các trường hợp mô hình dự đoán sai.
-
-Mô hình có xu hướng phụ thuộc đáng kể vào:
-
-- Lịch sử nhập viện.
-- Tần suất nhập viện gần đây.
-- Các chỉ số xét nghiệm.
-- Mức độ sử dụng dịch vụ y tế trước đó.
-
-Error analysis được sử dụng để hỗ trợ diễn giải hạn chế của mô hình thay vì chỉ dựa vào các metric tổng quát.
-
----
-
-## 12. Decision Curve Analysis
-
-Decision Curve Analysis được sử dụng để đánh giá lợi ích lâm sàng tiềm năng.
-
-Tại threshold:
-
-```text
-0.30
-```
-
-kết quả:
-
-```text
-Model Net Benefit = 0.02496
-Treat-all          = -0.07151
-Treat-none         = 0
-```
-
-Mô hình có Net Benefit cao hơn cả chiến lược Treat-all và Treat-none tại threshold đã khóa.
-
-Kết quả này chỉ cho thấy **clinical utility tiềm năng**, không đồng nghĩa với việc mô hình đã được chứng minh có lợi ích lâm sàng trong triển khai thực tế.
-
----
-
-## 13. Reproducibility and Reporting
-
-Project sử dụng:
-
-- FAIR data documentation
-- Datasheet
-- Data dictionary
-- SHA-256 checksum
-- TRIPOD+AI
-- PROBAST+AI
-
-Các file tài liệu chính:
-
-```text
-datasheet.md
-data_dictionary.csv
-checksums.txt
-TRIPOD_AI_checklist.xlsx
-```
-
-SHA-256 của dataset cuối được lưu trong:
-
-```text
-checksums.txt
-```
-
----
-
-## 14. Repository Structure
-
-```text
-.
-├── 01_build_hf_preprocessing.py
-├── 02_add_clinical_features.py
-├── 03_train_baseline.py
-├── 04_train_random_forest.py
-├── 05_train_xgboost.py
-├── 06_train_lightgbm.py
-├── 07_tune_xgboost.py
-├── 08_tune_logistic_regression.py
-├── 09_final_test_xgboost.py
-├── 10_evaluate_ci_calibration.py
-├── 11_shap_final_xgboost.py
-├── 12_fairness_analysis.py
-├── 13_error_analysis.py
-├── 14_decision_curve_analysis.py
-├── MIMIC_IV_v3_1_HF_EDA.ipynb
-├── datasheet.md
-├── data_dictionary.csv
-├── checksums.txt
-├── TRIPOD_AI_checklist.xlsx
-├── requirements.txt
-└── README.md
-```
-
----
-
-## 15. Limitations
-
-Một số hạn chế chính:
-
-- Chưa có external validation.
-- Chưa có temporal validation độc lập.
-- Dữ liệu đến từ một hệ thống y tế.
-- Có thể không ghi nhận readmission tại bệnh viện ngoài hệ thống.
-- ROC-AUC và Precision còn ở mức trung bình.
-- Hiệu năng khác nhau giữa một số nhóm tuổi.
-- Chưa thực hiện formal sample-size calculation a priori.
-- Chưa thực hiện ablation study chính thức.
-
-Do đó, mô hình hiện phù hợp cho mục đích **nghiên cứu và đánh giá phương pháp**, chưa nên sử dụng trực tiếp trong quyết định lâm sàng.
-
----
-
-## 16. Data Privacy
-
-MIMIC-IV là cơ sở dữ liệu có kiểm soát truy cập.
-
-Repository này **không chứa**:
-
-- Raw MIMIC-IV data.
-- Dữ liệu mức từng bệnh nhân.
-- `subject_id` / `hadm_id` ở dạng dataset công khai.
-- Hồ sơ bệnh án cá nhân.
-
-Người dùng muốn tái lập project cần tự đăng ký quyền truy cập MIMIC-IV thông qua PhysioNet và tuân thủ các điều khoản sử dụng dữ liệu.
-
----
-
-## 17. Disclaimer
-
-Project được thực hiện cho mục đích học tập và nghiên cứu.
-
-Mô hình không phải là thiết bị y tế và không được sử dụng độc lập để đưa ra quyết định chẩn đoán, điều trị hoặc xuất viện.
+Nhóm sử dụng toàn bộ cohort đủ điều kiện, chưa tính cỡ mẫu trước khi phát triển mô hình. Các bước tiếp theo gồm kiểm định theo thời gian, kiểm định tại cơ sở khác và đánh giá tác động tiến cứu. Mô hình hiện phục vụ học tập và nghiên cứu về phân tầng nguy cơ.

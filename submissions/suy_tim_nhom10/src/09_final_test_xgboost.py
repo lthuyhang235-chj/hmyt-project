@@ -1,4 +1,9 @@
 from pathlib import Path
+import os
+
+if not os.environ.get("MIMIC_ROOT", "").strip():
+    raise RuntimeError("Set MIMIC_ROOT to the local MIMIC-IV directory containing hosp.")
+MIMIC_ROOT = Path(os.environ["MIMIC_ROOT"]).expanduser().resolve()
 
 import numpy as np
 import pandas as pd
@@ -36,13 +41,9 @@ except ImportError as e:
 
 RANDOM_STATE = 42
 
-DATA_FILE = Path(
-    r"D:\MIMIC_IV_3_1\processed\hf_model_dataset_final.csv.gz"
-)
+DATA_FILE = MIMIC_ROOT / "processed" / "hf_model_dataset_final.csv.gz"
 
-RESULT_DIR = Path(
-    r"D:\MIMIC_IV_3_1\results"
-)
+RESULT_DIR = MIMIC_ROOT / "results"
 
 RESULT_DIR.mkdir(parents=True, exist_ok=True)
 

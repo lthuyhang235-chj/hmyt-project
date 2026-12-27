@@ -3,12 +3,17 @@
 # Run locally on Windows. DO NOT upload raw MIMIC data to public repositories/AI services.
 
 from pathlib import Path
+import os
+
+if not os.environ.get("MIMIC_ROOT", "").strip():
+    raise RuntimeError("Set MIMIC_ROOT to the local MIMIC-IV directory containing hosp.")
+MIMIC_ROOT = Path(os.environ["MIMIC_ROOT"]).expanduser().resolve()
 import gc
 import numpy as np
 import pandas as pd
 from sklearn.model_selection import StratifiedGroupKFold
 
-DATA_DIR = Path(r"D:\MIMIC_IV_3_1\hosp")
+DATA_DIR = MIMIC_ROOT / "hosp"
 OUT_DIR = DATA_DIR.parent / "processed"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 

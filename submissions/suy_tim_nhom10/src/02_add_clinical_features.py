@@ -1,7 +1,7 @@
 # 02_add_clinical_features.py
 # MIMIC-IV v3.1 - Add OMR, comorbidities, and HF medication groups
-# Input : D:\MIMIC_IV_3_1\processed\hf_features_v1.csv.gz
-# Output: D:\MIMIC_IV_3_1\processed\hf_model_dataset_final.csv.gz
+# Input : $MIMIC_ROOT\processed\hf_features_v1.csv.gz
+# Output: $MIMIC_ROOT\processed\hf_model_dataset_final.csv.gz
 #
 # IMPORTANT:
 # - This script DOES NOT globally impute/scale/one-hot encode the dataset.
@@ -10,6 +10,11 @@
 #   not validated clinical phenotyping algorithms.
 
 from pathlib import Path
+import os
+
+if not os.environ.get("MIMIC_ROOT", "").strip():
+    raise RuntimeError("Set MIMIC_ROOT to the local MIMIC-IV directory containing hosp.")
+MIMIC_ROOT = Path(os.environ["MIMIC_ROOT"]).expanduser().resolve()
 import gc
 import re
 import numpy as np
@@ -18,7 +23,7 @@ import pandas as pd
 # ============================================================
 # 0. CONFIG
 # ============================================================
-ROOT = Path(r"D:\MIMIC_IV_3_1")
+ROOT = MIMIC_ROOT
 DATA_DIR = ROOT / "hosp"
 OUT_DIR = ROOT / "processed"
 

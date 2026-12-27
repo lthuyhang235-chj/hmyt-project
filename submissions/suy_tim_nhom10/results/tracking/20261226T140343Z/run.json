@@ -1,0 +1,45 @@
+{
+  "start_utc": "2026-12-26T14:03:43.084243+00:00",
+  "seconds": 43.85776939999778,
+  "git_head": "8bbec6a3113ab05ef2a541f00d6eab05ebb544cf",
+  "script_sha256": "d621692385665ff8766609849a2266cc5ed14ce7359e93d8dca57249ba764e67",
+  "data_sha256": "e25f1ca4ab818a97a5b90aff2182e6c118792f7c94101196eebcfb707ceb762a",
+  "python": "3.11.0",
+  "xgboost": "3.2.0",
+  "packages": {
+    "scikit-learn": "1.8.0",
+    "numpy": "2.4.6",
+    "pandas": "2.3.3",
+    "matplotlib": "3.10.7",
+    "tensorboard": "2.20.0"
+  },
+  "params": {
+    "n_estimators": 400,
+    "learning_rate": 0.03,
+    "max_depth": 3,
+    "min_child_weight": 8,
+    "subsample": 0.9,
+    "colsample_bytree": 0.7,
+    "reg_alpha": 0.01,
+    "reg_lambda": 0.5,
+    "scale_pos_weight": 1.5,
+    "objective": "binary:logistic",
+    "eval_metric": "logloss",
+    "tree_method": "hist",
+    "random_state": 42,
+    "n_jobs": -1
+  },
+  "train_folds": [
+    2,
+    3,
+    4
+  ],
+  "validation_fold": 1,
+  "last_round": {
+    "round": 400,
+    "train_logloss": 0.5291247265254141,
+    "train_ap": 0.4525475922844607,
+    "validation_logloss": 0.5431257098586133,
+    "validation_ap": 0.40765051337289027
+  }
+}

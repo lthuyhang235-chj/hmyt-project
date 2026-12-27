@@ -35,3 +35,39 @@ Nhóm giữ cấu hình 400 vòng đã chọn trước lần theo dõi bổ sung
 | AP | [Ảnh 05](05_tensorboard_train_ap.png) | [Ảnh 06](06_tensorboard_validation_ap.png) |
 
 Ảnh 03–06 cùng hiển thị bước 400 và thời gian tương đối của chuỗi sự kiện. Lấy thời gian chạy script từ run.json. AP Validation 0,4076505 làm tròn thành 0,4077. Con số 0,4076 trong bảng tuning cũ được báo cáo riêng theo lần chạy đó.
+
+
+## Truy vết phiên bản mã nguồn và thực nghiệm
+
+### Thời điểm thực nghiệm và phiên bản Git
+
+Thực nghiệm theo dõi quá trình huấn luyện XGBoost được thực hiện ngày 26/12/2026 trên môi trường cục bộ trước khi mã nguồn theo dõi được bổ sung vào repository.
+
+Tại thời điểm chạy thực nghiệm, Git HEAD của repository là `8bbec6a3113ab05ef2a541f00d6eab05ebb544cf`. Đây là giá trị được script tự động thu thập và lưu trong trường `git_head` của `run.json`.
+
+Sau khi hoàn thành thực nghiệm, mã nguồn theo dõi, lịch sử huấn luyện, biểu đồ Learning Curve và minh chứng TensorBoard được bổ sung vào repository tại commit `e00742f` trên nhánh `gd6-tracking`.
+
+Sự khác biệt giữa hai mã commit xuất phát từ thời điểm thực hiện thực nghiệm và thời điểm đưa mã nguồn cùng kết quả lên GitHub. Nhóm giữ nguyên thông tin Git HEAD đã ghi nhận trong lần chạy ban đầu để bảo đảm tính trung thực của nhật ký thực nghiệm.
+
+### Xác minh tính toàn vẹn của mã nguồn và dữ liệu
+
+Để hỗ trợ truy vết chính xác phiên bản mã nguồn và dữ liệu được sử dụng, script tự động tính và lưu mã kiểm tra SHA-256 trong `run.json`.
+
+| Thành phần | Giá trị SHA-256 |
+|---|---|
+| Mã nguồn `17_xgboost_training_tracking.py` | `d621692385665ff8766609849a2266cc5ed14ce7359e93d8dca57249ba764e67` |
+| Dữ liệu `hf_model_dataset_final.csv.gz` | `e25f1ca4ab818a97a5b90aff2182e6c118792f7c94101196eebcfb707ceb762a` |
+
+Có thể kiểm tra SHA-256 bằng PowerShell từ thư mục `submissions/suy_tim_nhom10` trên máy được cấp quyền truy cập dữ liệu.
+
+```powershell
+Get-FileHash -Algorithm SHA256 .\src\17_xgboost_training_tracking.py
+
+Get-FileHash -Algorithm SHA256 "D:\MIMIC_IV_3_1\processed\hf_model_dataset_final.csv.gz"
+```
+
+Đối chiếu kết quả lần lượt với trường `script_sha256` và `data_sha256` trong `run.json`, không phân biệt chữ hoa và chữ thường.
+
+Nếu checksum trùng khớp, nội dung tệp được kiểm tra giống với nội dung tệp đã sử dụng trong lần thực nghiệm được ghi nhận. Nếu checksum khác nhau, cần kiểm tra phiên bản tệp, định dạng xuống dòng của mã nguồn hoặc thông tin nén của dữ liệu trước khi đánh giá khả năng tái lập.
+
+Việc bổ sung thông tin truy vết không làm thay đổi cấu hình XGBoost, phương pháp chia tập, lịch sử 400 vòng boosting hoặc kết quả Final Test đã báo cáo.

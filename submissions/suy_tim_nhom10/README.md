@@ -311,3 +311,25 @@ Bản GitHub dành cho mã nguồn, tài liệu và kết quả tổng hợp. D�
 Đây là đánh giá nội bộ trên một hệ thống y tế. Tái nhập viện ngoài hệ thống có thể bị bỏ sót. Quy trình gán nhãn chưa xử lý riêng tử vong sau xuất viện hoặc xác nhận đủ 30 ngày theo dõi ở cuối kỳ quan sát. Thời điểm xét nghiệm được lọc theo `charttime`; tính sẵn có của từng kết quả trong quy trình xuất viện thực tế cần được kiểm chứng thêm.
 
 Nhóm sử dụng toàn bộ cohort đủ điều kiện, chưa tính cỡ mẫu trước khi phát triển mô hình. Các bước tiếp theo gồm kiểm định theo thời gian, kiểm định tại cơ sở khác và đánh giá tác động tiến cứu. Mô hình hiện phục vụ học tập và nghiên cứu về phân tầng nguy cơ.
+
+## Kiểm tra bổ sung cho KT3
+
+Từ thư mục nhóm, dùng Python 3.11 trong môi trường riêng để chạy các lệnh sau.
+
+```powershell
+python -X utf8 src/18_collect_results.py
+python -m pip install -r requirements_tracking.txt
+python -X utf8 src/17_xgboost_training_tracking.py "D:\MIMIC_IV_3_1\processed\hf_model_dataset_final.csv.gz" --output "D:\HMYT_KT3\tracking"
+python -m tensorboard.main --logdir "D:\HMYT_KT3\tracking" --host 127.0.0.1 --port 6006
+```
+
+Script 18 tạo `results/results.json` từ 21 CSV tổng hợp trong `report/`. Mỗi bảng có tệp nguồn, SHA-256 sau chuẩn hóa CRLF thành LF và số dòng CSV. Ví dụ, tra F1 chính tại `main_test → xgboost_final_test_results → rows[0] → values → f1`. Lần chạy lại script 09 nằm riêng ở `rerun09`. Không ghép kết quả của các lần fit khác nhau. Khi thay CSV nguồn, chạy lại script 18.
+
+Script 17 là lần huấn luyện bổ sung để theo dõi XGBoost, dùng cấu hình script 09, seed 42 và 400 vòng. Các phép biến đổi chỉ học từ Train. Validation được dùng để theo dõi và không dùng để dừng sớm. Không tính điểm Test. Log loss được ghi khi fit. Average Precision được tính sau khi fit bằng dự báo tích lũy đến từng vòng. Các kết quả theo thời gian UTC nằm trong thư mục đầu ra riêng, gồm lịch sử CSV, hai hình PNG, run.json và sự kiện TensorBoard. Mở http://127.0.0.1:6006 để xem bốn chuỗi chỉ số theo bước. Lưu bằng chứng tổng hợp, giữ dữ liệu từng lượt trong môi trường được cấp quyền.
+
+### Đối chiếu trích dẫn
+
+- [MIMIC-IV v3.1](https://physionet.org/content/mimiciv/3.1/) ghi DOI 10.13026/kpb9-mt58 trên trang nguồn. Việc tra cứu Crossref không thấy mục này cần được đối chiếu với nguồn phát hành.
+- [Lundberg và Lee, NeurIPS 2017](https://proceedings.neurips.cc/paper_files/paper/2017/hash/8a20a8621978632d76c43dfd28b67767-Abstract.html) dẫn bản kỷ yếu theo URL chính thức, không gán DOI của bản khác.
+- [Chen và Guestrin, KDD 2016](https://doi.org/10.1145/2939672.2939785) giữ cả tên XGBoost và phụ đề. Công cụ lớp so sánh với trường title đầu tiên của Crossref.
+- [Soliman và cộng sự, JMIR 2023](https://www.jmir.org/2023/1/e46934/) dự báo tái nhập viện trong 100 ngày. Không so trực tiếp với cửa sổ 30 ngày của nhóm.
